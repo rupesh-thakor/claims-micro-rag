@@ -1,42 +1,32 @@
-"""
-dashboard.py
-
-Streamlit dashboard for Claims Micro-RAG evaluation.
-Shows metrics, plots, and stress-test results.
-"""
+# dashboard.py
+# Streamlit app to visualize eval + stress test results for Claims Micro-RAG.
 
 import streamlit as st
 import pandas as pd
-import os
-import subprocess
+import os, subprocess
+import altair as alt
 
-#  Helpers 
+
 def load_csv(path: str) -> pd.DataFrame:
-    if os.path.exists(path):
-        return pd.read_csv(path)
-    return pd.DataFrame()
+    return pd.read_csv(path) if os.path.exists(path) else pd.DataFrame()
 
 
 def run_eval():
-    """Re-run eval.py to regenerate results."""
-    with st.spinner("Running eval..."):
+    with st.spinner("Running eval.py..."):
         subprocess.run(["python", "eval.py"], check=False)
-    st.success("Eval completed!")
+    st.success("Eval done.")
 
 
 def run_stress():
-    """Re-run eval.py in stress mode."""
-    with st.spinner("Running stress tests..."):
+    with st.spinner("Running eval.py --stress..."):
         subprocess.run(["python", "eval.py", "--stress"], check=False)
-    st.success("Stress eval completed!")
+    st.success("Stress test done.")
 
 
-#  Streamlit UI 
+# --- UI Setup ---
 st.set_page_config(page_title="Claims Micro-RAG Dashboard", layout="wide")
+st.title("Claims Micro-RAG Dashboard")
 
-st.title("Claims Micro-RAG Evaluation Dashboard")
-
-# Buttons to regenerate
 col1, col2 = st.columns(2)
 with col1:
     if st.button("Run Eval"):
@@ -45,46 +35,58 @@ with col2:
     if st.button("Run Stress Tests"):
         run_stress()
 
-# Load data
-threshold_path = "threshold_results.csv"
-stress_path = "stress_results.csv"
+# --- Load Results ---
+df_threshold = load_csv("threshold_results.csv")
+df_stress = load_csv("stress_results.csv")
 
-df_threshold = load_csv(threshold_path)
-df_stress = load_csv(stress_path)
-
-st.subheader("Evaluation Metrics")
-
+# --- Eval Metrics Section ---
+st.subheader("Eval Metrics")
 if not df_threshold.empty:
-    st.success(f"Loaded {threshold_path}")
+    st.success("threshold_results.csv loaded")
     st.dataframe(df_threshold)
 
-    # Plot baseline metrics
-    st.subheader("Threshold Tuning")
+    # ✅ FIX: use MIN_SCORE instead of Threshold
+    st.subheader("Threshold Tuning (Quick View)")
     st.line_chart(
-        df_threshold.set_index("Threshold")[["HitRate", "Precision", "Recall", "MRR", "nDCG"]]
+        df_threshold.set_index("MIN_SCORE")[["HitRate", "Precision", "Recall", "MRR", "nDCG"]]
     )
+
+    # 🔥 Upgrade: Local vs Azure comparison with Altair
+    st.subheader("Threshold Tuning (Local vs Azure)")
+    chart = (
+        alt.Chart(df_threshold)
+        .mark_line(point=True)
+        .encode(
+            x="MIN_SCORE:O",
+            y=alt.Y("value:Q", title="Score"),
+            color="Mode:N",
+            column="variable:N"
+        )
+        .transform_fold(
+            ["HitRate", "Precision", "Recall", "MRR", "nDCG"],
+            as_=["variable", "value"]
+        )
+    )
+    st.altair_chart(chart, use_container_width=True)
+
 else:
-    st.warning("No threshold_results.csv found. Run Eval to generate it.")
+    st.warning("threshold_results.csv not found – click Run Eval.")
 
-# Stress results
-st.subheader("Stress Test Results")
-
+# --- Stress Test Section ---
+st.subheader("Stress Test Metrics")
 if not df_stress.empty:
-    st.success(f"Loaded {stress_path}")
+    st.success("stress_results.csv loaded")
     st.dataframe(df_stress)
 
-    # Group by type (Synthetic vs Adversarial)
-    metrics = df_stress.groupby("Type").agg(
+    grouped = df_stress.groupby("Type").agg(
         HitRate=("Hit", "mean"),
         AvgScore=("GroundingScore", "mean"),
         AvgLatency=("LatencyMs", "mean"),
     )
 
     st.write("### Aggregated Stress Results")
-    st.dataframe(metrics)
-
-    # Plot comparison
-    st.bar_chart(metrics[["HitRate", "AvgScore"]])
+    st.dataframe(grouped)
+    st.bar_chart(grouped[["HitRate", "AvgScore"]])
 
 else:
-    st.warning("No stress_results.csv found. Run Stress Tests to generate it.")
+    st.warning("stress_results.csv not found – click Run Stress Tests.")

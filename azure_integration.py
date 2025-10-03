@@ -1,70 +1,48 @@
 """
 azure_integration.py
 
-Realistic stubs for Azure OpenAI + Cognitive Search.
-Simulates API shape and latency without needing credentials.
+Stubbed Azure APIs for local dev/test.
+Simulates latency + shapes of Cognitive Search, OpenAI, and Blob.
 """
 
 import time
 import random
 
 
-# Azure Cognitive Search (stub)
-
-
 def azure_cognitive_search(query: str, k: int = 3):
-    """
-    Simulates Azure Cognitive Search results.
-    Returns list of dicts: [{doc, snippet}, ...]
-    """
-    time.sleep(random.uniform(0.2, 0.5))  # simulate network latency
+    """Fake Cognitive Search results (returns list of dicts)."""
+    time.sleep(random.uniform(0.2, 0.5))  # fake network delay
 
-    fake_docs = [
+    pool = [
         {"doc": "policy_101.txt", "snippet": "Policy 101: Sum insured ₹5,00,000. Hospital network: CareWell…"},
         {"doc": "policy_201.txt", "snippet": "Policy 201: Room rent limit ₹5,000/day, sum insured ₹10,00,000…"},
         {"doc": "kyc_rules.txt", "snippet": "KYC requires PAN or Aadhaar (masked)."},
         {"doc": "fraud_signals.txt", "snippet": "Fraud patterns: duplicate invoices, mismatched dates…"},
         {"doc": "hospitals.txt", "snippet": "Network hospitals: CareWell, HealOne, MedAxis…"},
     ]
-    # naive relevance shuffle
-    random.shuffle(fake_docs)
-    return fake_docs[:k]
+    random.shuffle(pool)
+    return pool[:k]
 
 
-
-# Azure OpenAI Answer (stub)
-
-
-def azure_openai_answer(query: str):
-    """
-    Simulates Azure OpenAI completion response.
-    Returns a natural-language answer string.
-    """
-    time.sleep(random.uniform(0.3, 0.6))  # simulate LLM latency
-
+def azure_openai_answer(query: str) -> str:
+    """Fake LLM answer with light intent-matching."""
+    time.sleep(random.uniform(0.3, 0.6))  # fake LLM delay
     q = query.lower()
+
     if "tat" in q or "processing" in q:
-        return "According to our policies, the typical TAT for claims is around 7–10 business days."
-    elif "room rent" in q:
-        return "The room rent limit is ₹5,000 per day under Policy 201."
-    elif "aadhaar" in q or "kyc" in q:
-        return "Yes, Aadhaar can be used for KYC, but it must be masked to show only the last 4 digits."
-    elif "hospital" in q:
-        return "Our partner hospitals include CareWell, HealOne, and MedAxis across India."
-    elif "fraud" in q:
-        return "Some fraud signals include duplicate invoices and mismatched admission/discharge dates."
-    else:
-        return f"Based on available Azure knowledge base, here’s what I found: '{query}'. Please verify with official policy docs."
+        return "Typical claim TAT is 7–10 business days."
+    if "room rent" in q:
+        return "Room rent limit is ₹5,000/day under Policy 201."
+    if "aadhaar" in q or "kyc" in q:
+        return "Aadhaar can be used for KYC, but must be masked to last 4 digits."
+    if "hospital" in q:
+        return "Network hospitals: CareWell, HealOne, MedAxis."
+    if "fraud" in q:
+        return "Fraud checks include duplicate invoices and mismatched dates."
+    return f"No canned answer. Stub echo: '{query}'"
 
 
-
-# Optional: Azure Blob Storage (stub)
-
-
-def azure_blob_upload(filename: str, data: bytes):
-    """
-    Simulates uploading a file to Azure Blob Storage.
-    Returns a fake blob URL.
-    """
+def azure_blob_upload(filename: str, data: bytes) -> str:
+    """Pretend to upload to Azure Blob, return fake URL."""
     time.sleep(random.uniform(0.1, 0.3))
-    return f"https://fakeaccount.blob.core.windows.net/claims-data/{filename}"
+    return f"https://fake.blob.core.windows.net/claims-data/{filename}"

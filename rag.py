@@ -1,17 +1,13 @@
-from typing import List, Dict, Tuple
 import numpy as np
+from typing import List, Dict, Tuple
 
+import config
+from config import MIN_SCORE
 from indexer import build_or_load, search
 from bm25 import BM25Retriever
 from utils import mask_aadhaar
 from azure_integration import azure_openai_answer, azure_cognitive_search
-import config
-from config import MIN_SCORE
-
-# only import reranker if needed (avoids heavy load if disabled)
 from reranker import rerank
-
-# 👇 import explain utilities
 from explain import enrich_citations
 
 _index = None
@@ -20,12 +16,14 @@ _bm25 = None
 
 
 def _ensure_index():
+    """lazy init for FAISS index"""
     global _index, _meta
     if _index is None or _meta is None:
         _index, _meta = build_or_load()
 
 
 def _ensure_bm25():
+    """lazy init for BM25 retriever"""
     global _bm25
     if _bm25 is None:
         _bm25 = BM25Retriever(data_dir="data")
@@ -33,88 +31,84 @@ def _ensure_bm25():
 
 def _format_citation(doc: str, chunk: str) -> Dict[str, str]:
     words = chunk.split()
-    snippet = " ".join(words[:8]) + ("…" if len(words) > 8 else "")
-    return {"doc": doc, "snippet": snippet}
+    short = " ".join(words[:8]) + ("…" if len(words) > 8 else "")
+    return {"doc": doc, "snippet": short}
 
 
-def _filter_by_keywords(query: str, results: List[Tuple[str, float]]) -> List[Tuple[str, float]]:
-    keywords = [w for w in query.lower().split() if len(w) > 2]
-    if not keywords:
+def _filter_by_keywords(query: str, results: List[Tuple[str, float]]):
+    # quick filter to avoid junk matches
+    kws = [w for w in query.lower().split() if len(w) > 2]
+    if not kws:
         return results
-    filtered = []
+    out = []
     for payload, score in results:
         _, chunk = payload.split("|||", 1)
-        text = chunk.lower()
-        if any(kw in text for kw in keywords):
-            filtered.append((payload, score))
-    return filtered or results
+        txt = chunk.lower()
+        if any(kw in txt for kw in kws):
+            out.append((payload, score))
+    return out or results
 
 
-def _dedupe_docs(results: List[Tuple[str, float]], min_score: float = 0.0) -> List[Tuple[str, float]]:
-    seen = set()
-    unique = []
+def _dedupe(results: List[Tuple[str, float]], min_score: float = 0.0):
+    seen, out = set(), []
     for payload, score in results:
         if score < min_score:
             continue
         doc, _ = payload.split("|||", 1)
         if doc not in seen:
-            unique.append((payload, score))
+            out.append((payload, score))
             seen.add(doc)
-    return unique
+    return out
 
 
-def _hybrid_search(query: str, k: int = 3) -> List[Tuple[str, float]]:
+def _hybrid_search(query: str, k: int = 3):
     _ensure_index()
     _ensure_bm25()
 
-    faiss_results = search(query, k, _index, _meta)
-    bm25_results = _bm25.search(query, k)
+    faiss_hits = search(query, k, _index, _meta)
+    bm25_hits = _bm25.search(query, k)
 
-    all_results = {}
+    scores = {}
 
-    # Normalize FAISS scores
-    faiss_scores = np.array([score for _, score in faiss_results])
-    if len(faiss_scores) > 0:
-        faiss_scores = (faiss_scores - faiss_scores.min()) / (faiss_scores.ptp() + 1e-6)
-    for (payload, _), norm_score in zip(faiss_results, faiss_scores):
-        all_results[payload] = all_results.get(payload, 0) + config.WEIGHT_DENSE * norm_score
+    # normalize + fuse FAISS
+    if faiss_hits:
+        vals = np.array([s for _, s in faiss_hits])
+        vals = (vals - vals.min()) / (vals.ptp() + 1e-6)
+        for (p, _), v in zip(faiss_hits, vals):
+            scores[p] = scores.get(p, 0) + config.WEIGHT_DENSE * v
 
-    # Normalize BM25 scores
-    bm25_scores = np.array([score for _, score in bm25_results])
-    if len(bm25_scores) > 0:
-        bm25_scores = (bm25_scores - bm25_scores.min()) / (bm25_scores.ptp() + 1e-6)
-    for (payload, _), norm_score in zip(bm25_results, bm25_scores):
-        all_results[payload] = all_results.get(payload, 0) + config.WEIGHT_SPARSE * norm_score
+    # normalize + fuse BM25
+    if bm25_hits:
+        vals = np.array([s for _, s in bm25_hits])
+        vals = (vals - vals.min()) / (vals.ptp() + 1e-6)
+        for (p, _), v in zip(bm25_hits, vals):
+            scores[p] = scores.get(p, 0) + config.WEIGHT_SPARSE * v
 
-    return sorted(all_results.items(), key=lambda x: x[1], reverse=True)[:k]
+    return sorted(scores.items(), key=lambda x: x[1], reverse=True)[:k]
 
 
-def _local_answer(query: str, k: int = 3) -> Tuple[str, List[Dict[str, str]], List[Tuple[str, float]], float]:
-    """Local FAISS/BM25/Hybrid pipeline with optional reranker + explainability."""
-    if config.USE_HYBRID:
-        results = _hybrid_search(query, k)
-    else:
-        _ensure_index()
-        results = search(query, k, _index, _meta)
+def _local_answer(query: str, k: int = 3):
+    # pick retriever
+    results = _hybrid_search(query, k) if config.USE_HYBRID else search(query, k, *_ensure_index())
 
-    # optional reranker
+    # optional rerank
     if config.USE_RERANKER:
         results = rerank(query, results, top_k=k)
 
+    # clean up
     results = _filter_by_keywords(query, results)
-    results = _dedupe_docs(results, min_score=MIN_SCORE)
+    results = _dedupe(results, min_score=MIN_SCORE)
 
-    context_lines = []
-    scores = []
-
+    chunks, scores = [], []
     for payload, score in results:
         _, chunk = payload.split("|||", 1)
-        context_lines.append(chunk)
+        chunks.append(chunk)
         scores.append(score)
 
-    ctx = "\n".join(context_lines).lower()
+    ctx = "\n".join(chunks).lower()
     q = query.lower()
 
+    # very rough rule-based answers
     if "tat" in q or "processing" in q:
         ans = "Typical TAT for claims is 7–10 business days."
     elif "room rent" in q or "limit" in q:
@@ -130,26 +124,24 @@ def _local_answer(query: str, k: int = 3) -> Tuple[str, List[Dict[str, str]], Li
 
     ans = mask_aadhaar(ans)
 
-    # 👇 explainability hook
+    # explainability
     if config.EXPLAIN_MODE:
-        citations = enrich_citations(results, ans)
+        cites = enrich_citations(results, ans)
     else:
-        citations = []
+        cites = []
         for payload, _ in results:
             doc, chunk = payload.split("|||", 1)
-            citations.append(_format_citation(doc, chunk))
+            cites.append(_format_citation(doc, chunk))
 
-    grounding_score = float(np.mean(scores)) if scores else 0.0
-    return ans, citations, results, grounding_score
+    grounding = float(np.mean(scores)) if scores else 0.0
+    return ans, cites, results, grounding
 
 
-def answer(query: str, k: int = 3) -> Tuple[str, List[Dict[str, str]], List[Tuple[str, float]], float]:
-    """Unified entry: Azure or Local"""
+def answer(query: str, k: int = 3):
+    """entrypoint: pick Azure vs local"""
     if config.USE_AZURE:
-        results = azure_cognitive_search(query, k)
+        docs = azure_cognitive_search(query, k)
         ans = azure_openai_answer(query)
-        citations = results
-        grounding_score = 1.0
-        return ans, citations, [], grounding_score
+        return ans, docs, [], 1.0
     else:
         return _local_answer(query, k)

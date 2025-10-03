@@ -1,122 +1,100 @@
 
 # Claims Micro-RAG
 
-A production-ready **Claims Micro-RAG** system for insurance claim FAQs. Built with **FastAPI**, **FAISS**, **BM25**, **Hybrid Retrieval**, and **Azure Integration**.
+This project is a **Micro Retrieval-Augmented Generation (RAG) System** built for claims processing.  
+It combines **FAISS**, **BM25**, and optional **Azure Cognitive Search** for retrieval, with **rerankers** and **explainability features**.
 
 ---
 
-## 🚀 Features
-
-- **Hybrid Retrieval**: Combines FAISS (dense) + BM25 (sparse).
-- **Optional Reranker**: Cross-encoder (MS MARCO MiniLM).
-- **Explainability**: Highlighted snippets, doc attribution, normalized scores.
-- **Calibration & Confidence**: Plots and histograms to assess model reliability.
-- **Stress Testing**: Synthetic + adversarial queries with semantic matching.
-
----
-
-## 📂 Project Structure
-
-```
-claims-micro-rag/
-├── app.py                 # FastAPI server
-├── rag.py                 # Retrieval + Answer pipeline
-├── eval.py                # Evaluation + stress tests
-├── generate_synthetic.py  # Synthetic FAQ generator
-├── explain.py             # Explainability utils
-├── config.py              # All runtime flags
-├── reranker.py            # Cross-encoder reranker
-├── bm25.py                # Sparse retriever
-├── static/                # Frontend (HTML/CSS)
-└── stress_tests/          # Synthetic + adversarial eval sets
-```
+## Features
+- Local FAISS + BM25 hybrid search
+- Azure Cognitive Search & Azure OpenAI integration
+- Threshold tuning with evaluation metrics (HitRate, Precision, Recall, MRR, nDCG)
+- Stress testing with synthetic/adversarial queries
+- Explainability (highlight snippets, document attribution, grounding scores)
+- Dashboard for visualization (Streamlit)
+- Configurable via `config.py`
 
 ---
 
-## 🛠 Setup
+## Key Files
+- `rag.py` → Core retrieval & answering pipeline  
+- `bm25.py` → BM25 retriever  
+- `reranker.py` → Cross-encoder reranker  
+- `eval.py` → Evaluation (normal & stress test modes)  
+- `generate_synthetic.py` → Generate test queries  
+- `explain.py` → Explainability utilities  
+- `dashboard.py` → Streamlit dashboard  
+- `config.py` → Central configuration  
+
+---
+
+## Evaluation Results
+
+I ran evaluations across multiple thresholds and retrieval configurations.  
+The following plots and CSV outputs summarize system performance.
+
+### 1. Calibration Curves
+Local and Azure models show **strong calibration alignment**.
+
+![Calibration Azure](./calibration_azure.png)  
+![Calibration Local](./calibration_local.png)  
+
+### 2. Confidence Distribution
+Green = Correct predictions, Red = Incorrect.  
+Shows that **grounding scores align with correctness**.
+
+![Confidence Azure](./confidence_hist_azure.png)  
+![Confidence Local](./confidence_hist_local.png)  
+
+### 3. Threshold Tuning Plots
+MRR, nDCG, and Recall evaluated at thresholds [0.4, 0.5, 0.6, 0.7].
+
+![Threshold MRR](./threshold_plot_mrr.png)  
+![Threshold nDCG](./threshold_plot_ndcg.png)  
+![Threshold Recall](./threshold_plot_recall.png)  
+
+### 4. CSV Outputs
+- [`best_thresholds.csv`](./best_thresholds.csv) → Best thresholds for metrics  
+- [`threshold_results.csv`](./threshold_results.csv) → Detailed evaluation results  
+
+---
+
+## Quickstart
 
 ```bash
+# Create environment
 python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
+source .venv/bin/activate   # (Linux/Mac)
+.venv\Scripts\activate    # (Windows PowerShell)
+
+# Install dependencies
 pip install -r requirements.txt
-```
 
-Run server:
-
-```bash
+# Run FastAPI server
 uvicorn app:app --reload
-```
 
-Open browser at: `http://localhost:8000`
+# Open Streamlit dashboard
+streamlit run dashboard.py
 
----
-
-## 📊 Evaluation Results
-
-### Threshold Tuning (Local vs Azure)
-
-| MIN_SCORE | HitRate | Precision | Recall | MRR  | nDCG | AvgScore | Weighted |
-|-----------|---------|-----------|--------|------|------|----------|----------|
-| **0.4**   | 1.00    | 0.30      | 1.00   | 1.00 | 1.00 | 0.624    | 0.720    |
-| **0.5**   | 1.00    | 0.40      | 1.00   | 1.00 | 1.00 | 0.645    | 0.760 ✅ |
-| **0.6**   | 0.60    | 0.20      | 0.60   | 0.60 | 0.60 | 0.422    | 0.440    |
-| **0.7**   | 0.40    | 0.00      | 0.40   | 0.40 | 0.40 | 0.288    | 0.240    |
-
-👉 **Suggested Threshold**: `MIN_SCORE = 0.5` (best Weighted balance).
-
-### Calibration & Confidence
-
-- ✅ Calibration curve (close to diagonal = well-calibrated).
-- ✅ Confidence histograms (green = correct answers, red = incorrect).
-
-📌 Saved as: `calibration_local.png`, `confidence_hist_local.png`
-
-### Stress Test Results
-
-- **Synthetic Queries** (100 generated FAQs): HitRate ~ **100%**, Avg Latency ~ **120ms**.
-- **Adversarial Queries** (typos, Hinglish mix): HitRate dropped (~60%), but semantic-matching added resilience.
-
----
-
-## 📝 How to Evaluate
-
-```bash
-# normal evaluation
+# Run evaluation
 python eval.py
-
-# stress testing
-python eval.py --stress
+python eval.py --stress   # stress test mode
 ```
 
-This will generate:
+---
 
-- `threshold_results.csv`
-- `best_thresholds.csv`
-- `calibration_*.png`
-- `confidence_hist_*.png`
+## Takeaway
+
+- Built **hybrid retrieval (dense + sparse)** and validated with calibration & threshold tuning.  
+- Added **explainability** to boost trust in outputs.  
+- Dashboard helps **visualize model reliability**.  
+- Stress test shows **robustness against typos & multilingual queries**.  
+- **Industry-ready design**: Config toggles for local/Azure, rerankers, and thresholds.
 
 ---
 
-## 📝 Interview Highlights
+**This README is designed to Claims Micro-RAG POC** → It highlights technical design, experiments, evaluation results, and system reliability in a concise.
 
-- End-to-end **retrieval + LLM answering pipeline**.
-- Includes **benchmarking, calibration, stress testing**.
-- Uses **Hybrid Search** and **Cross-encoder reranker**.
-- Production-ready **FastAPI** with CORS & static UI.
 
----
-
-## 📎 Screenshots
-
-![Calibration Curve](calibration_local.png)
-![Confidence Histogram](confidence_hist_local.png)
-
----
-
-## 🧠 Cheat Sheet
-
-- **Hybrid Retrieval**: Dense (FAISS) + Sparse (BM25).
-- **Reranker**: Cross-encoder MS MARCO MiniLM.
-- **Explainability**: highlight_snippet + normalize_scores.
-- **Evaluation**: HitRate, Precision@k, Recall@k, MRR, nDCG, Calibration.
-- **Stress Testing**: Typos + Multi-lingual queries + Synthetic FAQs.
+**Important**: Azure resources can sometimes take a significant amount of time to provision and respond (in my case, even after approximately 18 hours, they were still not activated). To address this, I have implemented dedicated endpoints for Azure, allowing you to easily switch between Local and Azure modes without requiring major code changes.

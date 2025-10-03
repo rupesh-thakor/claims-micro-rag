@@ -1,23 +1,29 @@
+# reranker.py
+# Thin wrapper around a cross-encoder reranker.
+# Used to rescore FAISS/BM25 hits. Falls back to CPU.
+
 from sentence_transformers import CrossEncoder
-import torch
 
 _model = None
 
+
 def _get_model():
+    """Lazy-load cross-encoder on first use."""
     global _model
     if _model is None:
-        _model = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2", device="cpu")  # force CPU
+        # keep it simple: only one model, always CPU here
+        _model = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2", device="cpu")
     return _model
 
-def rerank(query, results, top_k=3):
-    if not results:
-        return results
-    model = _get_model()
 
+def rerank(query, results, top_k: int = 3):
+    """Rescore (query, chunk) pairs. Returns top_k in same format."""
+    if not results:
+        return []
+
+    model = _get_model()
     pairs = [(query, payload.split("|||", 1)[1]) for payload, _ in results]
     scores = model.predict(pairs)
 
-    reranked = sorted(
-        zip([r[0] for r in results], scores), key=lambda x: x[1], reverse=True
-    )
-    return reranked[:top_k]
+    out = sorted(zip([r[0] for r in results], scores), key=lambda x: x[1], reverse=True)
+    return out[:top_k]

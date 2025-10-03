@@ -1,47 +1,43 @@
-import json 
-import time
-import importlib
-import csv
-import sys
-import config
-import rag
+# eval.py
+# Quick + dirty eval runner for Claims Micro-RAG
+# Does: runs eval.jsonl, logs metrics, writes csv, plots calibration (optional).
+# NOTE: don't overthink it – this is just for sanity checking.
+
+import json, time, importlib, sys, csv
 import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.calibration import calibration_curve
 from sentence_transformers import SentenceTransformer, util
 
-# embedder for semantic checks
+import config
+import rag
+
+# reuse a light model just for semantic sanity-checks in stress mode
 embedder = SentenceTransformer("all-MiniLM-L6-v2")
 
 
 def semantic_match(ans: str, expected: str, threshold: float = 0.75) -> bool:
-    """Return True if semantic similarity > threshold."""
+    """Loose semantic check between answer and expected phrase."""
     if not ans or not expected:
         return False
-    emb_a = embedder.encode(ans, convert_to_tensor=True)
-    emb_e = embedder.encode(expected, convert_to_tensor=True)
-    sim = util.cos_sim(emb_a, emb_e).item()
+    a = embedder.encode(ans, convert_to_tensor=True)
+    e = embedder.encode(expected, convert_to_tensor=True)
+    sim = util.cos_sim(a, e).item()
     return sim >= threshold
 
 
-def run_eval(
-    path: str = "eval.jsonl",
-    k: int = 3,
-    use_azure: bool = False,
-    stress_mode: bool = False,
-    label: str = "Eval",
-    csv_writer=None
-):
+def run_eval(path="eval.jsonl", k=3, use_azure=False, stress_mode=False,
+             label="Eval", csv_writer=None):
+    """
+    Run evaluation on a JSONL dataset.
+    label controls what is written to CSV 'Type' column (Synthetic, Adversarial, Eval).
+    """
     config.MIN_SCORE = config.MIN_SCORE
     rag.USE_AZURE = use_azure
     importlib.reload(rag)
 
-    n = 0
-    hits = 0
-    precision_sum = 0.0
-    recall_sum = 0.0
-    mrr_sum = 0.0
-    ndcg_sum = 0.0
+    n = hits = 0
+    precision_sum = recall_sum = mrr_sum = ndcg_sum = 0.0
     scores = []
 
     with open(path, "r", encoding="utf-8") as f:
@@ -52,9 +48,9 @@ def run_eval(
             expected_doc = obj.get("expected_doc")
 
             n += 1
-            start = time.time()
+            t0 = time.time()
             ans, cites, _, gscore = rag.answer(query, k=k)
-            latency = (time.time() - start) * 1000
+            latency = (time.time() - t0) * 1000
             scores.append(gscore)
 
             if stress_mode:
@@ -81,18 +77,17 @@ def run_eval(
                     idcg = 1 / np.log2(1 + 1)
                     ndcg_sum += dcg / idcg
 
-            # Print logs
+            # console log
             print(f"[{'Stress' if stress_mode else label}] Q: {query}")
             print(f"A: {ans}")
             print(f"Citations: {cites}")
             print(f"Grounding Score: {gscore:.3f}, Latency: {latency:.1f}ms")
             print("---")
 
-            # Write per-query row if CSV writer provided
             if csv_writer:
                 csv_writer.writerow({
                     "Mode": "azure" if config.USE_AZURE else "local",
-                    "Type": "Stress" if stress_mode else label,
+                    "Type": label if stress_mode else label,  # Use Synthetic/Adversarial
                     "Query": query,
                     "Expected": expected_phrase,
                     "Answer": ans,
@@ -103,7 +98,7 @@ def run_eval(
 
     # aggregate
     hit_rate = hits / n if n else 0
-    avg_score = sum(scores) / len(scores) if scores else 0
+    avg_score = np.mean(scores) if scores else 0.0
 
     if stress_mode:
         print(f"[Stress] Mode: {'azure' if config.USE_AZURE else 'local'}")
@@ -116,8 +111,9 @@ def run_eval(
         ndcg = ndcg_sum / n if n else 0
         print(f"Mode: {'azure' if config.USE_AZURE else 'local'}")
         print(
-            f"n={n} | HitRate={hit_rate:.2f} | Precision@{k}={precision_at_k:.2f} | "
-            f"Recall@{k}={recall_at_k:.2f} | MRR={mrr:.2f} | nDCG={ndcg:.2f} | AvgScore={avg_score:.3f}"
+            f"n={n} | HitRate={hit_rate:.2f} | "
+            f"Precision@{k}={precision_at_k:.2f} | Recall@{k}={recall_at_k:.2f} | "
+            f"MRR={mrr:.2f} | nDCG={ndcg:.2f} | AvgScore={avg_score:.3f}"
         )
 
 
@@ -130,9 +126,10 @@ if __name__ == "__main__":
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
 
+            # Now each run_eval writes Synthetic or Adversarial to Type column
             run_eval("stress_tests/synthetic_eval.jsonl", stress_mode=True, label="Synthetic", csv_writer=writer)
             run_eval("stress_tests/adversarial_eval.jsonl", stress_mode=True, label="Adversarial", csv_writer=writer)
 
-        print("\nStress results written to stress_results.csv")
+        print("\n>> Stress results saved to stress_results.csv")
     else:
         run_eval()

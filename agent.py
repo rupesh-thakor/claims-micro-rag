@@ -1,33 +1,32 @@
-import os
-import json
-import time
-from typing import Dict, Any, List
+# agent.py
+# handles multi-turn chat memory + some dumb heuristics
 
+import os, json, time
+from typing import Dict, Any, List
 from rag import answer
 
 MEM_PATH = "models/chat_memory.json"
 
 
-def _load_memory() -> List[Dict[str, Any]]:
+def _load_mem() -> List[Dict[str, Any]]:
     if not os.path.exists(MEM_PATH):
         return []
     with open(MEM_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
-def _save_memory(history: List[Dict[str, Any]]) -> None:
+def _save_mem(history: List[Dict[str, Any]]):
     os.makedirs("models", exist_ok=True)
     with open(MEM_PATH, "w", encoding="utf-8") as f:
         json.dump(history, f, ensure_ascii=False, indent=2)
 
 
-def _is_greeting(msg: str) -> bool:
+def _is_greet(msg: str) -> bool:
     low = msg.strip().lower()
-    greetings = {"hi", "hello", "hey", "good morning", "good evening"}
-    return any(low.startswith(g) for g in greetings)
+    return any(low.startswith(g) for g in ["hi", "hello", "hey", "good morning", "good evening"])
 
 
-def _needs_clarification(msg: str) -> str | None:
+def _clarify(msg: str) -> str | None:
     low = msg.lower()
     if "hospital" in low and "policy" not in low:
         return "Do you mean network hospitals under Policy 101 or Policy 201?"
@@ -37,36 +36,37 @@ def _needs_clarification(msg: str) -> str | None:
 
 
 def chat_turn(user_msg: str, k: int = 3) -> Dict[str, Any]:
-    history = _load_memory()
+    history = _load_mem()
 
-    #Greeting handler
-    if _is_greeting(user_msg):
-        reply = "Hello! I can help you with claim policies, hospitals, KYC rules, and fraud checks. Ask me anything!"
+    # greetings first
+    if _is_greet(user_msg):
+        reply = "Hello! I can help you with claim policies, hospitals, KYC rules, and fraud checks. Ask away!"
         history.append({"ts": int(time.time()), "user": user_msg, "assistant": reply})
-        _save_memory(history)
+        _save_mem(history)
         return {"answer": reply, "citations": [], "turn": len(history)}
 
-    #Clarification check
-    clar = _needs_clarification(user_msg)
+    # if user msg is vague, ask back
+    clar = _clarify(user_msg)
     if clar:
         history.append({"ts": int(time.time()), "user": user_msg, "assistant": clar})
-        _save_memory(history)
+        _save_mem(history)
         return {"answer": clar, "citations": [], "turn": len(history)}
 
-    #Retrieval-based answer
+    # normal retrieval answer
     ans, cites, _, _ = answer(user_msg, k=k)
     final = ans
 
-    #Optional Azure polish
-    endpoint = os.getenv("AZURE_OPENAI_ENDPOINT")
-    api_key = os.getenv("AZURE_OPENAI_API_KEY")
-    deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT")
-
-    if endpoint and api_key and deployment:
+    # optional azure polish (if creds exist)
+    ep, key, dep = (
+        os.getenv("AZURE_OPENAI_ENDPOINT"),
+        os.getenv("AZURE_OPENAI_API_KEY"),
+        os.getenv("AZURE_OPENAI_DEPLOYMENT"),
+    )
+    if ep and key and dep:
         try:
             import httpx
-            url = f"{endpoint}/openai/deployments/{deployment}/chat/completions?api-version=2024-07-01-preview"
-            headers = {"api-key": api_key, "Content-Type": "application/json"}
+            url = f"{ep}/openai/deployments/{dep}/chat/completions?api-version=2024-07-01-preview"
+            hdrs = {"api-key": key, "Content-Type": "application/json"}
             body = {
                 "messages": [
                     {"role": "system", "content": "Reword for clarity, max 2 sentences."},
@@ -74,15 +74,15 @@ def chat_turn(user_msg: str, k: int = 3) -> Dict[str, Any]:
                 ],
                 "temperature": 0.0,
             }
-            r = httpx.post(url, headers=headers, json=body, timeout=15)
+            r = httpx.post(url, headers=hdrs, json=body, timeout=15)
             r.raise_for_status()
             data = r.json()
-            final = data["choices"][0]["message"]["content"].strip() or ans
+            final = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip() or ans
         except Exception:
             final = ans  # fallback if Azure call fails
 
-    # Save turn
+    # save turn
     history.append({"ts": int(time.time()), "user": user_msg, "assistant": final})
-    _save_memory(history)
+    _save_mem(history)
 
     return {"answer": final, "citations": cites, "turn": len(history)}

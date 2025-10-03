@@ -1,34 +1,19 @@
-"""
-generate_synthetic.py
+# generate_synthetic.py
+# Quick script to spit out some test queries (normal + adversarial).
+# Adversarial = typos, Hinglish, simple paraphrases.
+# Writes JSONL under stress_tests/.
 
-Generates synthetic and adversarial test queries for Claims Micro-RAG.
-- Base queries (synthetic FAQs)
-- Adversarial variants:
-    * Typos
-    * Multi-lingual (Hinglish)
-    * Paraphrases (simple rule-based)
-"""
-
-import json
-import random
-import os
-
-
-
-# Helpers
-
+import json, random, os
 
 def typo_variant(text: str) -> str:
-    """Introduce a random typo by dropping/swapping a character."""
     if len(text) < 5:
         return text
-    idx = random.randint(0, len(text) - 2)
-    return text[:idx] + text[idx + 1] + text[idx] + text[idx + 2:]
+    i = random.randint(0, len(text) - 2)
+    return text[:i] + text[i+1] + text[i] + text[i+2:]
 
 
 def hinglish_variant(text: str) -> str:
-    """Naive Hinglish replacement for demo."""
-    replacements = {
+    repl = {
         "hospital": "hosptal",
         "policy": "policy",
         "limit": "limit",
@@ -38,68 +23,44 @@ def hinglish_variant(text: str) -> str:
         "rent": "kiraya",
     }
     words = text.lower().split()
-    mixed = [replacements.get(w, w) for w in words]
-    return " ".join(mixed).capitalize()
+    return " ".join(repl.get(w, w) for w in words).capitalize()
 
 
 def paraphrase_variant(text: str) -> str:
-    """Simple paraphrase by rewording with templates."""
-    templates = [
+    core = text.replace("?", "").lower()
+    tmpl = random.choice([
         "Can you tell me {}?",
         "What is the information about {}?",
         "I want to know {}.",
-        "Please explain {}.",
-    ]
-    core = text.replace("?", "").lower()
-    tmpl = random.choice(templates)
+        "Please explain {}."
+    ])
     return tmpl.format(core)
 
 
-
-# Main synthetic generator
-
-
-def generate_queries(n: int = 10):
-    """Generate n synthetic base queries + adversarial variants."""
-    base_queries = [
+def generate_queries():
+    base = [
         "What is the TAT for claim processing?",
         "Room rent limit under Policy 201?",
         "Is Aadhaar allowed as KYC?",
         "Name two network hospitals.",
         "List one fraud signal mentioned.",
     ]
-
-    out_base = []
-    out_adv = []
-
-    for q in base_queries[:n]:
-        record = {"query": q, "expected": "", "expected_doc": None}
-        out_base.append(record)
-
-        # adversarial versions
-        advs = [
-            typo_variant(q),
-            hinglish_variant(q),
-            paraphrase_variant(q)
-        ]
-        for adv in advs:
-            out_adv.append({"query": adv, "expected": "", "expected_doc": None})
-
-    return out_base, out_adv
+    synthetic, adv = [], []
+    for q in base:
+        synthetic.append({"query": q, "expected": "", "expected_doc": None})
+        for fn in (typo_variant, hinglish_variant, paraphrase_variant):
+            adv.append({"query": fn(q), "expected": "", "expected_doc": None})
+    return synthetic, adv
 
 
 if __name__ == "__main__":
+    os.makedirs("stress_tests", exist_ok=True)
     base, adv = generate_queries()
 
-    os.makedirs("stress_tests", exist_ok=True)
-
     with open("stress_tests/synthetic_eval.jsonl", "w", encoding="utf-8") as f:
-        for obj in base:
-            f.write(json.dumps(obj) + "\n")
+        for q in base: f.write(json.dumps(q) + "\n")
 
     with open("stress_tests/adversarial_eval.jsonl", "w", encoding="utf-8") as f:
-        for obj in adv:
-            f.write(json.dumps(obj) + "\n")
+        for q in adv: f.write(json.dumps(q) + "\n")
 
-    print(f"Generated {len(base)} synthetic queries -> stress_tests/synthetic_eval.jsonl")
-    print(f"Generated {len(adv)} adversarial queries -> stress_tests/adversarial_eval.jsonl")
+    print(f"synthetic: {len(base)}, adversarial: {len(adv)}")

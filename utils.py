@@ -2,31 +2,20 @@ import re
 import time
 from contextlib import contextmanager
 
-# Aadhaar regex: 12 digits with optional space or dash separators
+# Aadhaar: 12 digits, may have spaces or dashes
 AADHAAR_RE = re.compile(r"\b(\d{4})[-\s]?(\d{4})[-\s]?(\d{4})\b")
 
 
 def mask_aadhaar(text: str) -> str:
-    """
-    Replace Aadhaar numbers with XXXX-XXXX-last4.
-    This is a lightweight display redaction, not full validation.
-    """
+    """Mask Aadhaar numbers as XXXX-XXXX-last4."""
     def repl(m):
-        last4 = m.group(3)[-4:]
-        return f"XXXX-XXXX-{last4}"
-
+        return f"XXXX-XXXX-{m.group(3)[-4:]}"
     return AADHAAR_RE.sub(repl, text)
 
 
 @contextmanager
 def stopwatch():
-    """
-    Context manager to measure elapsed time in ms.
-    Usage:
-        with stopwatch() as ms:
-            ... do work ...
-        print(ms())  # elapsed in ms
-    """
+    """Quick timer (returns elapsed ms)."""
     start = time.perf_counter_ns()
 
     def elapsed():
