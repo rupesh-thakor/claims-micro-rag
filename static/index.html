@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Claims Micro-RAG Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <h2>Claims Micro-RAG Chat</h2>
+    <div class="chat-box" id="chat"></div>
+    <div class="input-row">
+      <input id="userInput" type="text" placeholder="Ask me something..." autofocus />
+      <button onclick="sendMessage()">Send</button>
+    </div>
+  </div>
+
+<script>
+async function sendMessage() {
+  const input = document.getElementById("userInput");
+  const msg = input.value.trim();
+  if (!msg) return;
+
+  const chat = document.getElementById("chat");
+  chat.innerHTML += `<div class="user">You: ${msg}</div>`;
+  input.value = "";
+
+  // add typing indicator
+  const typingId = "typing-" + Date.now();
+  chat.innerHTML += `<div class="bot" id="${typingId}"><em>Bot is typing…</em></div>`;
+  chat.scrollTop = chat.scrollHeight;
+
+  try {
+    const res = await fetch("/chat", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({message: msg, k: 3})
+    });
+    const data = await res.json();
+
+    // remove typing indicator
+    document.getElementById(typingId).remove();
+
+    let cites = data.citations && data.citations.length
+      ? "Citations: " + data.citations.map(c => c.doc).join(", ")
+      : "";
+
+    chat.innerHTML += `<div class="bot">Bot: ${data.answer}<br><small>${cites}</small></div>`;
+    chat.scrollTop = chat.scrollHeight;
+  } catch (err) {
+    const el = document.getElementById(typingId);
+    if (el) el.innerHTML = "<em>Error: failed to get response</em>";
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+@"
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+env/
+venv/
+
+# Environment files
+.env
+*.env
+
+# IDE settings
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Generated files
+*.csv
+*.jsonl
+"@ | Out-File -FilePath ".gitignore" -Encoding utf8
