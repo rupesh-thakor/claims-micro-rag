@@ -1,0 +1,42 @@
+[
+  {
+    "ts": 1759252936,
+    "user": "hello",
+    "assistant": "Fraud patterns: duplicate invoices; mismatched admission/discharge dates; non-network hospital billed as network."
+  },
+  {
+    "ts": 1759253238,
+    "user": "hello",
+    "assistant": "Hello! I can help you with claim policies, hospitals, KYC rules, and fraud checks. Ask me anything!"
+  },
+  {
+    "ts": 1759253300,
+    "user": "can you help me with claim policies",
+    "assistant": "How to file a claim: upload discharge summary, itemized bill, and ID proof. Typical TAT 7–10 business days."
+  },
+  {
+    "ts": 1759254818,
+    "user": "My Aadhaar is 1234 5678 9012",
+    "assistant": "Aadhaar can be used for KYC but must be masked (last 4 digits visible)."
+  },
+  {
+    "ts": 1759257194,
+    "user": "hello",
+    "assistant": "Hello! I can help you with claim policies, hospitals, KYC rules, and fraud checks. Ask me anything!"
+  },
+  {
+    "ts": 1759257243,
+    "user": "Tell me about hospitals",
+    "assistant": "Do you mean network hospitals under Policy 101 or Policy 201?"
+  },
+  {
+    "ts": 1759257295,
+    "user": "Policy 201 hospitals please",
+    "assistant": "Network hospitals include CareWell, HealOne, and MedAxis."
+  },
+  {
+    "ts": 1759257371,
+    "user": "And TAT for claim?",
+    "assistant": "Typical TAT for claims is 7–10 business days."
+  }
+]
